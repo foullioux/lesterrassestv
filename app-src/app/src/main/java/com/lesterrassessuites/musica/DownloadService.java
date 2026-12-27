@@ -62,9 +62,35 @@ public class DownloadService extends Service {
     }
 
     private void work() {
+        try {
+            for (int attempt = 1; attempt <= 5; attempt++) {
+                String err = pass();
+                if (err == null) {
+                    Prefs pr = new Prefs(this);
+                    if (pr.enabled() && Scheduler.inWindow(pr) && !MusicService.running) {
+                        Scheduler.startPlayback(this, false);
+                    }
+                    break;
+                }
+                progress = err + " · reintento " + attempt + "/5 en 1 minuto";
+                Thread.sleep(60_000);
+            }
+        } catch (InterruptedException ignored) {
+        } finally {
+            running = false;
+            if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE); else stopForeground(true);
+            stopSelf();
+        }
+    }
+
+    private static volatile String lastError = null;
+
+    /** Una pasada completa. Devuelve null si todo fue bien, o el motivo del fallo. */
+    private String pass() {
         File dir = musicDir(this);
         int done = 0, failed = 0;
-        try {
+        lastError = null;
+        {
             List<String[]> todo = new ArrayList<>();
             for (String[] s : SOURCES) {
                 progress = "Leyendo catálogo " + s[0] + "…";
@@ -73,12 +99,14 @@ public class DownloadService extends Service {
                             Pattern.compile(s[2], Pattern.CASE_INSENSITIVE)));
                 } catch (Exception e) {
                     failed++;
+                    lastError = "Sin acceso a archive.org (" + e.getClass().getSimpleName() + ": " + e.getMessage() + "). ¿Wi-Fi activado?";
                 }
             }
+            if (todo.isEmpty()) return lastError != null ? lastError : "No se encontró música en el catálogo";
             int total = todo.size();
             for (String[] f : todo) {
                 String local = f[0].equals("musopen-chopin") ? "Chopin - " + f[1] : "Bach Goldberg - " + f[1];
-                File out = new File(dir, local.replace('/', '_'));
+                File out = new File(dir, local.replaceAll("[\\\\/:*?\"<>|]", "-"));
                 if (!out.exists()) {
                     progress = "Descargando " + (done + 1) + " de " + total + "\n" + f[1];
                     foreground("Descargando música " + (done + 1) + "/" + total);
@@ -86,17 +114,16 @@ public class DownloadService extends Service {
                         fetch("https://archive.org/download/" + f[0] + "/" + enc(f[1]), out);
                     } catch (Exception e) {
                         failed++;
+                        lastError = e.getClass().getSimpleName() + ": " + e.getMessage();
                     }
                 }
                 done++;
             }
-            progress = failed == 0
-                    ? "Música lista: " + dir.listFiles().length + " pistas"
-                    : "Descarga terminada con " + failed + " errores. Pulsa «Descargar música» para reintentar.";
-        } finally {
-            running = false;
-            if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE); else stopForeground(true);
-            stopSelf();
+            if (failed == 0) {
+                progress = "Música lista: " + total + " pistas descargadas";
+                return null;
+            }
+            return failed + " pistas fallaron (" + lastError + ")";
         }
     }
 
