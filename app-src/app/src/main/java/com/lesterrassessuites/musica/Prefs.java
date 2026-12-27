@@ -17,10 +17,10 @@ public final class Prefs {
     public String treeUri() { return sp.getString("tree", null); }
     public int volume() { return sp.getInt("vol", 100); }
     public int fadeSec() { return sp.getInt("fade", 10); }
-    /** 0 = chill-out, 1 = bossa nova, 2 = spa, 3 = soul */
-    public int style() { return sp.getInt("style2", 3); }
-    public void setStyle(int s) { sp.edit().putInt("style2", s).apply(); }
-    public static final String[] STYLE_NAMES = {"Chill-out atardecer", "Bossa nova suave", "Spa relajante", "Smooth soul"};
+    /** 0 = chill-out, 1 = bossa nova, 2 = spa, 3 = soul, 4 = piscina variada */
+    public int style() { return sp.getInt("style3", 4); }
+    public void setStyle(int s) { sp.edit().putInt("style3", s).apply(); }
+    public static final String[] STYLE_NAMES = {"Chill-out atardecer", "Bossa nova suave", "Spa relajante", "Smooth soul", "Piscina variada"};
     public boolean useFiles() { return sp.getBoolean("files", false); }
     public void setUseFiles(boolean b) { sp.edit().putBoolean("files", b).apply(); }
     public boolean ir() { return sp.getBoolean("ir", true); }

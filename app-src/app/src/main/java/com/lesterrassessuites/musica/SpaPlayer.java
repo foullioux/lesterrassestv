@@ -40,7 +40,7 @@ public final class SpaPlayer {
     }
 
     private void loop() {
-        Generator gen = style == 1 ? new BossaGenerator(SR) : style == 2 ? new SpaGenerator(SR) : style == 3 ? new SoulGenerator(SR) : new ChillGenerator(SR);
+        Generator gen = style == 4 ? new PiscinaGenerator(SR) : style == 1 ? new BossaGenerator(SR) : style == 2 ? new SpaGenerator(SR) : style == 3 ? new SoulGenerator(SR) : new ChillGenerator(SR);
         float[] buf = new float[BLOCK * 2];
         float g = 0f;
         while (run) {

@@ -71,6 +71,10 @@ public class MainActivity extends Activity {
         col.addView(folder);
 
         android.widget.RadioGroup styles = new android.widget.RadioGroup(this);
+        android.widget.RadioButton rPiscina = new android.widget.RadioButton(this);
+        rPiscina.setText("Piscina variada (soul, flamenco suave y piano)");
+        rPiscina.setTextSize(16);
+        rPiscina.setId(View.generateViewId());
         android.widget.RadioButton rSoul = new android.widget.RadioButton(this);
         rSoul.setText("Smooth soul (en la onda de Sade)");
         rSoul.setTextSize(16);
@@ -91,6 +95,7 @@ public class MainActivity extends Activity {
         rFiles.setText("Mis MP3 (carpeta propia)");
         rFiles.setTextSize(16);
         rFiles.setId(View.generateViewId());
+        styles.addView(rPiscina);
         styles.addView(rSoul);
         styles.addView(rChill);
         styles.addView(rBossa);
@@ -100,9 +105,11 @@ public class MainActivity extends Activity {
         else if (p.style() == 1) rBossa.setChecked(true);
         else if (p.style() == 2) rSpa.setChecked(true);
         else if (p.style() == 0) rChill.setChecked(true);
-        else rSoul.setChecked(true);
+        else if (p.style() == 3) rSoul.setChecked(true);
+        else rPiscina.setChecked(true);
         styles.setOnCheckedChangeListener((g, id) -> {
             p.setUseFiles(id == rFiles.getId());
+            if (id == rPiscina.getId()) p.setStyle(4);
             if (id == rSoul.getId()) p.setStyle(3);
             if (id == rChill.getId()) p.setStyle(0);
             if (id == rBossa.getId()) p.setStyle(1);
@@ -240,7 +247,7 @@ public class MainActivity extends Activity {
             folder.setText(trackCount == 0 ? "La carpeta no tiene MP3: sonará la música generada."
                     : "Carpeta propia · " + trackCount + " pistas");
         } else {
-            folder.setText(Prefs.STYLE_NAMES[Math.max(0, Math.min(3, p.style()))]
+            folder.setText(Prefs.STYLE_NAMES[Math.max(0, Math.min(4, p.style()))]
                     + " · compuesta en directo, nunca se repite y sin derechos de autor");
         }
     }

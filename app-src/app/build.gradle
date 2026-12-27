@@ -10,8 +10,8 @@ android {
         applicationId "com.lesterrassessuites.musica"
         minSdk 26
         targetSdk 33
-        versionCode 7
-        versionName "2.3"
+        versionCode 8
+        versionName "2.4"
     }
 
     buildTypes {

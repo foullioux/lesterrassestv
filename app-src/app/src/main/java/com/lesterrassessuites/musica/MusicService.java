@@ -110,11 +110,29 @@ public class MusicService extends Service {
                 return;
             }
         }
+        if (prefs.style() == 4) PiscinaGenerator.voz = loadWhisper();
         spa = new SpaPlayer(prefs.style());
         spa.start();
-        nowPlaying = Prefs.STYLE_NAMES[Math.max(0, Math.min(3, prefs.style()))];
+        nowPlaying = Prefs.STYLE_NAMES[Math.max(0, Math.min(4, prefs.style()))];
         goForeground(nowPlaying + " sonando");
         applyVolume();
+    }
+
+    /** Lee el susurro (WAV mono de 16 bits a 44,1 kHz); si falla, la música suena sin él. */
+    private float[] loadWhisper() {
+        try (java.io.InputStream in = getResources().openRawResource(R.raw.susurro)) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[16384];
+            for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n);
+            byte[] w = o.toByteArray();
+            float[] v = new float[Math.max(0, (w.length - 44) / 2)];
+            for (int i = 0; i < v.length; i++) {
+                v[i] = (short) ((w[44 + 2 * i] & 0xff) | (w[45 + 2 * i] << 8)) / 32768f;
+            }
+            return v.length == 0 ? null : v;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private void next() {
