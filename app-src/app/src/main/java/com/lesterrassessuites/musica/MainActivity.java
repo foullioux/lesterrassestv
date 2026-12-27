@@ -71,6 +71,10 @@ public class MainActivity extends Activity {
         col.addView(folder);
 
         android.widget.RadioGroup styles = new android.widget.RadioGroup(this);
+        android.widget.RadioButton rChill = new android.widget.RadioButton(this);
+        rChill.setText("Chill-out de atardecer (tipo Café del Mar)");
+        rChill.setTextSize(16);
+        rChill.setId(View.generateViewId());
         android.widget.RadioButton rBossa = new android.widget.RadioButton(this);
         rBossa.setText("Bossa nova suave con piano");
         rBossa.setTextSize(16);
@@ -83,14 +87,19 @@ public class MainActivity extends Activity {
         rFiles.setText("Mis MP3 (carpeta propia)");
         rFiles.setTextSize(16);
         rFiles.setId(View.generateViewId());
+        styles.addView(rChill);
         styles.addView(rBossa);
         styles.addView(rSpa);
         styles.addView(rFiles);
-        if (p.useFiles()) rFiles.setChecked(true); else if (p.bossa()) rBossa.setChecked(true); else rSpa.setChecked(true);
+        if (p.useFiles()) rFiles.setChecked(true);
+        else if (p.style() == 1) rBossa.setChecked(true);
+        else if (p.style() == 2) rSpa.setChecked(true);
+        else rChill.setChecked(true);
         styles.setOnCheckedChangeListener((g, id) -> {
             p.setUseFiles(id == rFiles.getId());
-            if (id == rBossa.getId()) p.setBossa(true);
-            if (id == rSpa.getId()) p.setBossa(false);
+            if (id == rChill.getId()) p.setStyle(0);
+            if (id == rBossa.getId()) p.setStyle(1);
+            if (id == rSpa.getId()) p.setStyle(2);
             if (id == rFiles.getId() && p.treeUri() == null) pickFolder();
             trackCount = -1;
             refresh();
@@ -221,10 +230,10 @@ public class MainActivity extends Activity {
         }
         if (p.useFiles()) {
             if (trackCount < 0) trackCount = MusicService.scan(this, p.treeUri()).size();
-            folder.setText(trackCount == 0 ? "La carpeta no tiene MP3: sonará la bossa nova."
+            folder.setText(trackCount == 0 ? "La carpeta no tiene MP3: sonará el chill-out."
                     : "Carpeta propia · " + trackCount + " pistas");
         } else {
-            folder.setText((p.bossa() ? "Bossa nova suave" : "Spa relajante")
+            folder.setText(Prefs.STYLE_NAMES[Math.max(0, Math.min(2, p.style()))]
                     + " · compuesta en directo, nunca se repite y sin derechos de autor");
         }
     }

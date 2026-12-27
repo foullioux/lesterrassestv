@@ -12,9 +12,9 @@ public final class SpaPlayer {
     private Thread thread;
     private volatile boolean run = false;
     private volatile float gain = 0f;
-    private final boolean bossa;
+    private final int style;
 
-    public SpaPlayer(boolean bossa) { this.bossa = bossa; }
+    public SpaPlayer(int style) { this.style = style; }
 
     public void setGain(float g) { gain = g; }
 
@@ -40,7 +40,7 @@ public final class SpaPlayer {
     }
 
     private void loop() {
-        Generator gen = bossa ? new BossaGenerator(SR) : new SpaGenerator(SR);
+        Generator gen = style == 1 ? new BossaGenerator(SR) : style == 2 ? new SpaGenerator(SR) : new ChillGenerator(SR);
         float[] buf = new float[BLOCK * 2];
         float g = 0f;
         while (run) {

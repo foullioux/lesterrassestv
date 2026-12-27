@@ -110,9 +110,9 @@ public class MusicService extends Service {
                 return;
             }
         }
-        spa = new SpaPlayer(prefs.bossa());
+        spa = new SpaPlayer(prefs.style());
         spa.start();
-        nowPlaying = prefs.bossa() ? "Bossa piano" : "Música spa";
+        nowPlaying = Prefs.STYLE_NAMES[Math.max(0, Math.min(2, prefs.style()))];
         goForeground(nowPlaying + " sonando");
         applyVolume();
     }
