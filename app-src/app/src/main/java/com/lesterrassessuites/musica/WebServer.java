@@ -195,7 +195,7 @@ public final class WebServer {
         if (r.path.equals("/api/state")) { send(out, 200, "application/json", state()); return; }
         if (!post) throw new Fail(405, "Método no permitido");
         switch (r.path) {
-            case "/api/style": ctl.style(num(r, "s", 0, 4)); break;
+            case "/api/style": ctl.style(num(r, "s", 0, 5)); break;
             case "/api/stop": ctl.stop(); break;
             case "/api/next": ctl.next(); break;
             case "/api/volume": ctl.volume(num(r, "v", 0, 100)); break;

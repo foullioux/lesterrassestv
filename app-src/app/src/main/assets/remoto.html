@@ -47,7 +47,7 @@ li button:first-child{flex:1;text-align:left;overflow-wrap:anywhere;padding:10px
 </div><div id="msg" role="status" hidden></div></main>
 <script>
 const $=i=>document.getElementById(i);
-const ST=[[4,"Piscina variada","Soul, flamenco suave y piano"],[3,"Smooth soul","Rhodes, bajo y guitarra"],[0,"Chill-out de atardecer","Lento, con olas"],[1,"Bossa nova","Piano y escobillas"],[2,"Spa","Sin ritmo"]];
+const ST=[[5,"Pista de 4 horas con susurro","Siempre la misma, vuelve a empezar al terminar"],[4,"Piscina variada","Soul, flamenco suave y piano"],[3,"Smooth soul","Rhodes, bajo y guitarra"],[0,"Chill-out de atardecer","Lento, con olas"],[1,"Bossa nova","Piano y escobillas"],[2,"Spa","Sin ritmo"]];
 let S=null,mt,drag=false,busy=false;
 function say(t,bad){const m=$("msg");m.textContent=t;m.className=bad?"bad":"";m.hidden=false;clearTimeout(mt);mt=setTimeout(()=>m.hidden=true,4000)}
 function show(l){$("login").hidden=!l;$("app").hidden=l;if(l)$("pin").focus()}

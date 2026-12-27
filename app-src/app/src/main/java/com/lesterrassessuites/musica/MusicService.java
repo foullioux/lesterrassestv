@@ -168,11 +168,11 @@ public class MusicService extends Service {
                 return;
             }
         }
-        if (prefs.style() == 4) PiscinaGenerator.voz = loadWhisper();
+        if (prefs.style() >= 4) PiscinaGenerator.voz = loadWhisper();
         spa = new SpaPlayer(prefs.style());
         spa.start();
         mode = MODE_GEN;
-        nowPlaying = Prefs.STYLE_NAMES[Math.max(0, Math.min(4, prefs.style()))];
+        nowPlaying = Prefs.STYLE_NAMES[Math.max(0, Math.min(5, prefs.style()))];
         goForeground(nowPlaying + " sonando");
         applyVolume();
     }

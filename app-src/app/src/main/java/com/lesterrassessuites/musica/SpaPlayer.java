@@ -43,7 +43,7 @@ public final class SpaPlayer {
     }
 
     private Generator create() {
-        return style == 4 ? new PiscinaGenerator(SR) : style == 1 ? new BossaGenerator(SR) : style == 2 ? new SpaGenerator(SR) : style == 3 ? new SoulGenerator(SR) : new ChillGenerator(SR);
+        return style == 5 ? new PistaGenerator(SR) : style == 4 ? new PiscinaGenerator(SR) : style == 1 ? new BossaGenerator(SR) : style == 2 ? new SpaGenerator(SR) : style == 3 ? new SoulGenerator(SR) : new ChillGenerator(SR);
     }
 
     private void loop() {
@@ -55,7 +55,9 @@ public final class SpaPlayer {
             gen.render(buf, BLOCK);
             if (skip) { skip = false; dip = 14; }
             if (dip > 0 && --dip == 0) {
-                if (gen instanceof PiscinaGenerator) ((PiscinaGenerator) gen).siguiente(); else gen = create();
+                if (gen instanceof PiscinaGenerator) ((PiscinaGenerator) gen).siguiente();
+                else if (gen instanceof PistaGenerator) ((PistaGenerator) gen).siguiente();
+                else gen = create();
             }
             float target = dip > 0 ? 0f : gain;
             for (int i = 0; i < BLOCK; i++) {
