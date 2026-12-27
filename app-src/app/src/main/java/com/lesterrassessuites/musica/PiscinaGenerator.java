@@ -113,7 +113,7 @@ public final class PiscinaGenerator implements Generator {
     private long bOff;
     private float n1, n2, h1;
     private int seed;
-    private static final float GTR = 1.35f, RIM = 0.13f, CNG = 0.070f, NYL = 1.45f, PNO = 0.105f, VOZ = 0.100f;
+    private static final float GTR = 1.35f, RIM = 0.13f, CNG = 0.070f, NYL = 1.45f, PNO = 0.105f, VOZ = 0.150f;
 
     // ---------- melodía ----------
     private final int[] motStep = new int[5], motDeg = new int[5];
@@ -566,11 +566,10 @@ public final class PiscinaGenerator implements Generator {
                 vz = vBuf[vPos++] * VOZ;
                 if (vPos >= vBuf.length) vPos = -1;
             }
-            vDuck += ((vPos >= 0 ? 0.28f : 0f) - vDuck) * (1.5f * dt);
+            vDuck += ((vPos >= 0 ? 0.40f : 0f) - vDuck) * (3f * dt);
             float du = 1 - vDuck;
             mL = mL * du + vz; mR = mR * du + vz;
-            eL[(ei + eLen - 1) % eLen] += vz * 0.45f;
-            float in = ((mL + mR) * 0.5f + vz * 1.6f) * 0.13f, vl = 0, vr = 0;
+            float in = ((mL + mR) * 0.5f - vz * 0.4f) * 0.13f, vl = 0, vr = 0;
             for (int i = 0; i < 8; i++) { float g = (i & 1) == 0 ? 1 : -1; vl += g * cl[i].process(in); vr += g * cr[i].process(in); }
             for (int i = 0; i < 4; i++) { vl = al[i].process(vl); vr = ar[i].process(vr); }
             float outL = (mL + (bass + kick) * du + vl * 0.15f) * 2.1f, outR = (mR + (bass + kick) * du + vr * 0.15f) * 2.1f;
