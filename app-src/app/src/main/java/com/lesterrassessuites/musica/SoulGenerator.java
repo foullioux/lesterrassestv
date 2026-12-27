@@ -6,7 +6,7 @@ import java.util.Random;
 
 /**
  * Smooth soul / jazz tranquilo (en la onda de Sade), compuesto en directo y sin derechos de autor.
- * Rhodes cálido, bajo cantado, groove lento con aro de caja y una melodía tipo saxo suave.
+ * Rhodes cálido, bajo cantado, groove lento con aro de caja, piano de cola y guitarra española.
  * Sin dependencias de Android.
  */
 public final class SoulGenerator implements Generator {
@@ -186,13 +186,27 @@ public final class SoulGenerator implements Generator {
             if (step % 2 == 0 || rnd.nextDouble() < 0.4) add(t + swing, 4, 0, hv * (0.8f + 0.3f * rnd.nextFloat()), 0);
         }
 
-        // melodía tipo saxo
+        // melodía: piano de cola en compases pares, guitarra en impares; arpegio de guitarra por debajo
+        boolean guitarBar = (bar % 2 == 1);
         for (int i = 0; i < melCount; i++) {
             if (melSteps[i] == step) {
                 int next = i + 1 < melCount ? melSteps[i + 1] : 16 + 2;
-                add(t + swing + (long) (rnd.nextDouble() * sr * 0.01), 5, melNote(root, type, step % 4 == 0),
-                        0.5f + rnd.nextFloat() * 0.2f, Math.max(2, next - step) * s * 0.92);
+                int note = melNote(root, type, step % 4 == 0);
+                long tt = t + swing + (long) (rnd.nextDouble() * sr * 0.008);
+                if (guitarBar) {
+                    add(tt, 6, note - 12 < 52 ? note : note - 12, 0.75f + rnd.nextFloat() * 0.2f, 0);
+                    if (rnd.nextDouble() < 0.25) {        // adorno: nota vecina rápida
+                        add(tt + (long) (stepLen * 0.5), 6, (note - 12 < 52 ? note : note - 12) - 1, 0.5f, 0);
+                    }
+                } else {
+                    add(tt, 5, note + 5 > 84 ? note : note + 5, 0.32f + rnd.nextFloat() * 0.14f, Math.max(2, next - step) * s * 1.2);
+                }
             }
+        }
+        if (!guitarBar && (step == 0 || step == 3 || step == 6 || step == 10 || step == 13) && rnd.nextDouble() < 0.75) {
+            int[] v = voicing(root, type, 50, 67);
+            int pick = v[(step / 3) % v.length];
+            add(t + swing, 6, pick, 0.4f + rnd.nextFloat() * 0.15f, 0);
         }
     }
 
@@ -229,7 +243,8 @@ public final class SoulGenerator implements Generator {
             case 2: kEnv = 1; kVel = e.vel; kT = 0; kPh = 0; break;
             case 3: snEnv = 1; snVel = e.vel; snPh = 0; break;
             case 4: hEnv = 1; hVel = e.vel; break;
-            default: sax(e.midi, e.vel, e.dur);
+            case 6: guitar(e.midi, e.vel); break;
+            default: piano(e.midi, e.vel, e.dur);
         }
     }
 
@@ -256,6 +271,32 @@ public final class SoulGenerator implements Generator {
     private float xEnv = 0, xVel = 0, xBreath = 0;
     private long xOff = 0;
     private boolean xOnNote = false;
+
+    private static final int GV = 8;
+    private final float[][] gBuf = new float[GV][];
+    private final int[] gLen = new int[GV], gIdx = new int[GV];
+    private final long[] gAge = new long[GV];
+    private final float[] gDamp = new float[GV], gLp = new float[GV], gPanL = new float[GV];
+    private final boolean[] gOn = new boolean[GV];
+    private int gNext = 0;
+    private float gBody = 0, gBodyR = 0, gR2 = 0;
+
+    private void guitar(int midi, float vel) {
+        int g = gNext; gNext = (gNext + 1) % GV;
+        double f = mtof(midi);
+        int len = (int) Math.max(4, Math.round(sr / f - 0.5));
+        if (gBuf[g] == null || gBuf[g].length < len) gBuf[g] = new float[Math.max(len, sr / 60)];
+        float lp = 0;
+        float bright = 0.35f + vel * 0.5f;                // pulsación con la yema: suave
+        for (int i = 0; i < len; i++) {
+            lp += bright * ((rnd.nextFloat() * 2 - 1) - lp);
+            gBuf[g][i] = lp * vel * 0.9f;
+        }
+        gLen[g] = len; gIdx[g] = 0; gAge[g] = 0; gLp[g] = 0;
+        gDamp[g] = (float) (0.9985 - 0.0006 * Math.max(0, (midi - 60) / 12.0));
+        gPanL[g] = 0.35f + rnd.nextFloat() * 0.15f;
+        gOn[g] = true;
+    }
 
     private void sax(int midi, float vel, double dur) {
         xTarget = mtof(midi);
@@ -356,31 +397,53 @@ public final class SoulGenerator implements Generator {
             }
             L += ep * 0.075f * (1 + trem); R += ep * 0.075f * (1 - trem);
 
-            // saxo suave (va también al eco)
+            // piano de cola (va también al eco)
             float pl = 0, pr = 0;
-            {
-                if (xOnNote && pos >= xOff) xOnNote = false;
-                float tgt = xOnNote ? xVel : 0f;
-                xEnv += (tgt - xEnv) * (xOnNote ? 0.0006f : 0.00035f);
-                if (xEnv > 0.0005f) {
-                    xF += (xTarget - xF) * 0.0012;                       // portamento
-                    xVibT += dt;
-                    double vib = 1 + 0.0045 * Math.min(1, xVibT / 0.35) * ts(xVibT * 5.2);
-                    xP += xF * vib * dt;
-                    float bright = 0.5f + xEnv;
-                    float o = ts(xP) + 0.55f * bright * ts(xP * 2) + 0.38f * bright * ts(xP * 3)
-                            + 0.22f * bright * ts(xP * 4) + 0.12f * bright * ts(xP * 5) + 0.06f * bright * ts(xP * 6);
-                    xBreath *= 0.9997f;
-                    float air = (lp1 - lp2) * (0.15f + 0.5f * xBreath);
-                    float a2 = (o * 0.85f + air) * xEnv * 0.06f;
-                    pl = a2 * 0.55f; pr = a2 * 0.45f;
+            for (int v = 0; v < PV; v++) {
+                if (!pOn[v]) continue;
+                if (pAtk[v] < 1) pAtk[v] = Math.min(1, pAtk[v] + atk);
+                if (pos >= pOff[v]) pRel[v] *= rel;
+                pP[v] += pF[v] * dt;
+                pP2[v] += pF[v] * 1.0007 * dt;
+                pSlow[v] *= pSlowD[v];
+                float s = 0;
+                for (int k = 0; k < PARTS; k++) {
+                    pEnv[v][k] *= pDec[v][k];
+                    double st = (k + 1) * (1 + 0.00035 * (k + 1) * (k + 1));
+                    float e = 0.55f * pEnv[v][k] + 0.45f * pSlow[v] * (k < 3 ? 1f : 0.3f);
+                    float o = ts(pP[v] * st);
+                    if (k < 3) o = 0.5f * (o + ts(pP2[v] * st));
+                    s += PAMP[k] * e * o;
                 }
+                float a = s * pAtk[v] * pRel[v] * pVel[v] * 0.11f;
+                if (pRel[v] < 0.0005f || pSlow[v] < 0.0005f) { pOn[v] = false; continue; }
+                pl += a * (1 - pPan[v]); pr += a * pPan[v];
             }
+            // guitarra española (cuerdas pulsadas, Karplus-Strong)
+            float gsum = 0;
+            for (int g = 0; g < GV; g++) {
+                if (!gOn[g]) continue;
+                float[] gb = gBuf[g];
+                int i0 = gIdx[g], i1 = i0 + 1 >= gLen[g] ? 0 : i0 + 1;
+                float o = gb[i0];
+                float nv = (gb[i0] + gb[i1]) * 0.5f * gDamp[g];
+                gLp[g] += 0.55f * (nv - gLp[g]);          // cuerda de nailon: más cálida
+                gb[i0] = gLp[g];
+                gIdx[g] = i1;
+                gAge[g]++;
+                if (gAge[g] > sr * 5) { gOn[g] = false; continue; }
+                gsum += o * gPanL[g];
+                gR2 += o * (1 - gPanL[g]);
+            }
+            gBody += 0.25f * (gsum - gBody);              // caja de resonancia
+            gBodyR += 0.25f * (gR2 - gBodyR);
+            pl += gBody * 0.5f; pr += gBodyR * 0.5f;
+            gR2 = 0;
             float edl = dl[di], edr = dr[di];
             dl[di] = pl + edr * 0.38f;        // ping-pong
             dr[di] = pr + edl * 0.38f;
             if (++di >= dl.length) di = 0;
-            L += pl + edl * 0.22f; R += pr + edr * 0.22f;
+            L += pl + edl * 0.3f; R += pr + edr * 0.3f;
 
             // bajo profundo
             if (bEnv > 0.0003f) {
