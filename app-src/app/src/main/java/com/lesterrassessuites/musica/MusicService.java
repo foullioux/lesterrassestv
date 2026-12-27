@@ -89,7 +89,13 @@ public class MusicService extends Service {
             idx = -1;
             level = 0f;
             requestFocus();
-            next();
+            if (prefs.ir()) {
+                // Despierta al NAD y le da unos segundos antes de que empiece la música.
+                IrNad.sendAsync(this, IrNad.ON);
+                h.postDelayed(this::next, 5000);
+            } else {
+                next();
+            }
         }
         h.removeCallbacks(fader);
         h.post(fader);
@@ -167,6 +173,7 @@ public class MusicService extends Service {
 
     private void shutdown() {
         h.removeCallbacksAndMessages(null);
+        if (prefs.ir() && !manual) IrNad.sendAsync(this, IrNad.OFF);
         if (mp != null) {
             try { mp.stop(); } catch (Exception ignored) {}
             mp.release();

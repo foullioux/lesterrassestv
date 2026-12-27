@@ -91,6 +91,25 @@ public class MainActivity extends Activity {
         auto.setPadding(0, dp(8), 0, dp(8));
         col.addView(auto);
 
+        CheckBox irBox = new CheckBox(this);
+        irBox.setText(IrNad.available(this)
+                ? "Encender y apagar el NAD por infrarrojos"
+                : "Infrarrojos no disponibles en este móvil");
+        irBox.setEnabled(IrNad.available(this));
+        irBox.setTextSize(16);
+        irBox.setChecked(p.ir() && IrNad.available(this));
+        irBox.setOnCheckedChangeListener((cb, on) -> p.setIr(on));
+        irBox.setPadding(0, dp(4), 0, dp(4));
+        col.addView(irBox);
+
+        LinearLayout irRow = new LinearLayout(this);
+        irRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button irOn = button("Probar: encender NAD", v -> IrNad.sendAsync(this, IrNad.ON));
+        Button irOff = button("Apagar NAD", v -> IrNad.sendAsync(this, IrNad.OFF));
+        irRow.addView(irOn, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        irRow.addView(irOff, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        col.addView(irRow);
+
         volTxt = new TextView(this);
         volTxt.setTextSize(15);
         col.addView(volTxt);
@@ -132,6 +151,8 @@ public class MainActivity extends Activity {
         help.setTextSize(14);
         help.setPadding(0, dp(12), 0, 0);
         help.setText("• Bloquea la app en recientes: abre la multitarea, mantén pulsada su tarjeta y toca el candado.\n"
+                + "• Coloca el móvil con su borde superior (donde está el infrarrojo) apuntando al frontal del NAD, a menos de 3 m y sin obstáculos.\n"
+                + "• Deja el NAD en standby (botón de encendido del frontal pulsado), con la entrada DVD seleccionada: recuerda la última entrada al encenderse.\n"
                 + "• Activa «No molestar» en el móvil para que ninguna notificación suene por los altavoces.\n"
                 + "• Volumen multimedia del móvil al máximo; el volumen real se regula en el NAD.\n"
                 + "• Deja el móvil siempre cargando. Si se reinicia, la app se programa sola de nuevo.");

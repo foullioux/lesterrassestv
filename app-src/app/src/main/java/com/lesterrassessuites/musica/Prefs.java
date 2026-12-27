@@ -17,6 +17,8 @@ public final class Prefs {
     public String treeUri() { return sp.getString("tree", null); }
     public int volume() { return sp.getInt("vol", 100); }
     public int fadeSec() { return sp.getInt("fade", 10); }
+    public boolean ir() { return sp.getBoolean("ir", true); }
+    public void setIr(boolean b) { sp.edit().putBoolean("ir", b).apply(); }
 
     public void setStart(int m) { sp.edit().putInt("start", m).apply(); }
     public void setEnd(int m) { sp.edit().putInt("end", m).apply(); }
