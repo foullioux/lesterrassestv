@@ -34,6 +34,10 @@ public class MusicService extends Service {
     public static final String ACTION_PLAY = "play";
     public static final String ACTION_STOP = "stop";
     public static final String ACTION_NEXT = "next";
+    public static final String ACTION_REMOTE = "remote";
+    /** Qué suena: música generada, archivos enviados, un enlace o la carpeta propia. */
+    public static final String MODE_GEN = "gen", MODE_SENT = "sent", MODE_URL = "url", MODE_FOLDER = "folder";
+    public static volatile String mode = null;
     public static volatile boolean running = false;
     public static volatile String nowPlaying = null;
 
@@ -44,6 +48,8 @@ public class MusicService extends Service {
     private boolean started = false;
     private boolean stopping = false;
     private boolean manual = false;
+    private boolean remote = false, sounding = false;
+    private String askMode = null, askValue = null;
     private float level = 0f, target = 0f;
 
     private SpaPlayer spa;
@@ -71,12 +77,44 @@ public class MusicService extends Service {
         if (ACTION_PLAY.equals(a)) {
             if (intent != null && intent.getBooleanExtra("manual", false)) manual = true;
             play();
+        } else if (ACTION_REMOTE.equals(a)) {
+            fromRemote(intent.getStringExtra("mode"), intent.getStringExtra("value"));
         } else if (ACTION_NEXT.equals(a)) {
             if (mp != null) next();
+            else if (spa != null) spa.next();
+            if (!started) { manual = true; shutdown(); }
+            else if (nowPlaying != null) goForeground(nowPlaying + " sonando");
         } else {
             fadeOutAndStop();
         }
         return START_STICKY;
+    }
+
+    /** Orden de otro dispositivo: cambia lo que suena o empieza a sonar. */
+    private void fromRemote(String m, String value) {
+        askMode = m;
+        askValue = value;
+        remote = true;
+        if (!Scheduler.inWindow(prefs) || !prefs.enabled()) manual = true;
+        boolean change = started && sounding;
+        play();
+        if (change) {
+            stopSources();
+            startSound();
+        }
+    }
+
+    private void stopSources() {
+        if (spa != null) { spa.stop(); spa = null; }
+        if (mp != null) {
+            mp.setOnCompletionListener(null);
+            mp.setOnErrorListener(null);
+            mp.setOnPreparedListener(null);
+            mp.release();
+            mp = null;
+        }
+        list = new ArrayList<>();
+        errors = 0;
     }
 
     private void play() {
@@ -101,11 +139,31 @@ public class MusicService extends Service {
     }
 
     private void startSound() {
-        if (prefs.useFiles()) {
+        sounding = true;
+        idx = -1;
+        if (MODE_URL.equals(askMode) && askValue != null) {
+            mode = MODE_URL;
+            list = new ArrayList<>(Collections.singletonList(Uri.parse(askValue)));
+            next();
+            return;
+        }
+        if (MODE_SENT.equals(askMode)) {
+            list = new ArrayList<>();
+            for (java.io.File f : WebServer.files(RemoteService.dir(this))) {
+                if (f.getName().equals(askValue)) list.add(0, Uri.fromFile(f)); else list.add(Uri.fromFile(f));
+            }
+            if (!list.isEmpty()) {
+                if (askValue == null) Collections.shuffle(list);
+                mode = MODE_SENT;
+                next();
+                return;
+            }
+        }
+        if (prefs.useFiles() && askMode == null) {
             list = scan(this, prefs.treeUri());
             if (!list.isEmpty()) {
                 Collections.shuffle(list);
-                idx = -1;
+                mode = MODE_FOLDER;
                 next();
                 return;
             }
@@ -113,6 +171,7 @@ public class MusicService extends Service {
         if (prefs.style() == 4) PiscinaGenerator.voz = loadWhisper();
         spa = new SpaPlayer(prefs.style());
         spa.start();
+        mode = MODE_GEN;
         nowPlaying = Prefs.STYLE_NAMES[Math.max(0, Math.min(4, prefs.style()))];
         goForeground(nowPlaying + " sonando");
         applyVolume();
@@ -137,8 +196,9 @@ public class MusicService extends Service {
 
     private void next() {
         if (list.isEmpty()) return;
+        boolean again = idx + 1 >= list.size();
         idx = (idx + 1) % list.size();
-        if (idx == 0 && list.size() > 2) Collections.shuffle(list);
+        if (again && list.size() > 2) Collections.shuffle(list);
         Uri u = list.get(idx);
         try {
             if (mp == null) {
@@ -163,8 +223,14 @@ public class MusicService extends Service {
 
     private void onTrackError() {
         errors++;
-        if (errors > list.size() + 2) { shutdown(); return; }
-        h.postDelayed(this::next, 500);
+        if (errors > list.size() + 2) {
+            if (MODE_FOLDER.equals(mode)) { shutdown(); return; }
+            askMode = MODE_GEN;                          // el enlace o los archivos fallan: vuelve la música generada
+            h.post(() -> { if (started) { stopSources(); startSound(); } });
+            return;
+        }
+        MediaPlayer cur = mp;
+        h.postDelayed(() -> { if (mp != null && mp == cur) next(); }, 500);
     }
 
     private void applyVolume() {
@@ -201,13 +267,18 @@ public class MusicService extends Service {
 
     private void shutdown() {
         h.removeCallbacksAndMessages(null);
-        boolean sendOff = prefs.ir() && !manual;
+        boolean sendOff = prefs.ir() && (!manual || remote);
         if (spa != null) { spa.stop(); spa = null; }
         if (mp != null) {
             try { mp.stop(); } catch (Exception ignored) {}
             mp.release();
             mp = null;
         }
+        remote = false;
+        sounding = false;
+        askMode = null;
+        askValue = null;
+        mode = null;
         abandonFocus();
         if (sendOff) IrNad.sendAsync(this, IrNad.OFF);
         releaseWake();
@@ -227,6 +298,7 @@ public class MusicService extends Service {
         releaseWake();
         running = false;
         nowPlaying = null;
+        mode = null;
         super.onDestroy();
     }
 
@@ -278,10 +350,16 @@ public class MusicService extends Service {
                 .setContentIntent(open)
                 .setOngoing(true)
                 .build();
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        } else {
-            startForeground(NOTIF_ID, n);
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIF_ID, n);
+            }
+        } catch (IllegalStateException e) {
+            // Android 12+ puede negarlo si la orden llega con la app en segundo plano:
+            // sigue sonando igual, porque RemoteService mantiene viva la app.
+            nm.notify(NOTIF_ID, n);
         }
     }
 

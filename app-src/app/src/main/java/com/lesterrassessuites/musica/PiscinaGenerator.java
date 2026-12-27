@@ -150,6 +150,16 @@ public final class PiscinaGenerator implements Generator {
         nuevaPista();
     }
 
+    /** Pasa ya a la siguiente pista. Se llama desde el mismo hilo que render(). */
+    public void siguiente() {
+        evs.clear();
+        block = bar = step = 0;
+        nextStep = pos;
+        vPos = -1;
+        pista++;
+        nuevaPista();
+    }
+
     private void nuevaPista() {
         tipo = ORDEN[pista % ORDEN.length];
         stepLen = sr * 60.0 / BPM[tipo] / 4;

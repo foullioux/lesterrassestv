@@ -23,6 +23,20 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Preparar firma fija
+        id: firma
+        env:
+          FIRMA_KEYSTORE: ${{ secrets.FIRMA_KEYSTORE }}
+        run: |
+          if [ -n "$FIRMA_KEYSTORE" ]; then
+            printf '%s' "$FIRMA_KEYSTORE" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/firma.p12"
+            echo "FIRMA_FILE=$RUNNER_TEMP/firma.p12" >> "$GITHUB_ENV"
+            echo "nota=Firma fija: se instala encima de otras versiones con firma fija." >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Falta el secreto FIRMA_KEYSTORE: APK con firma temporal"
+            echo "nota=Firma temporal: hay que desinstalar la versión anterior." >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Compilar APK
         run: |
           set -o pipefail
@@ -37,7 +51,9 @@ jobs:
           target_commitish: ${{ github.sha }}
           make_latest: false
           files: MusicaAmbiente.apk
-          body: APK de música ambiente para el Redmi de Les Terrasses Suites.
+          body: |
+            APK de música ambiente para el Redmi de Les Terrasses Suites.
+            ${{ steps.firma.outputs.nota }}
 
       - name: Guardar registro si falla
         if: failure()

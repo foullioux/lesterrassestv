@@ -30,8 +30,9 @@ import java.util.Calendar;
 public class MainActivity extends Activity {
     private static final int PICK_DIR = 1;
     private Prefs p;
-    private TextView status, folder, volTxt;
+    private TextView status, folder, volTxt, remTxt;
     private Button startBtn, endBtn;
+    private SeekBar vol;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable refresher = new Runnable() {
         @Override public void run() { refresh(); h.postDelayed(this, 2000); }
@@ -139,6 +140,20 @@ public class MainActivity extends Activity {
         auto.setPadding(0, dp(8), 0, dp(8));
         col.addView(auto);
 
+        CheckBox remBox = new CheckBox(this);
+        remBox.setText("Controlar desde otros dispositivos (misma WiFi)");
+        remBox.setTextSize(16);
+        remBox.setChecked(p.remote());
+        remBox.setOnCheckedChangeListener((cb, on) -> { p.setRemote(on); RemoteService.sync(this); refresh(); });
+        remBox.setPadding(0, dp(4), 0, dp(4));
+        col.addView(remBox);
+        remTxt = new TextView(this);
+        remTxt.setTextSize(17);
+        remTxt.setTextIsSelectable(true);
+        remTxt.setPadding(dp(8), dp(4), 0, dp(4));
+        col.addView(remTxt);
+        col.addView(button("Cambiar el PIN", v -> { p.newPin(); refresh(); }));
+
         CheckBox irBox = new CheckBox(this);
         irBox.setText(IrNad.available(this)
                 ? "Encender y apagar el NAD por infrarrojos"
@@ -161,11 +176,11 @@ public class MainActivity extends Activity {
         volTxt = new TextView(this);
         volTxt.setTextSize(15);
         col.addView(volTxt);
-        SeekBar vol = new SeekBar(this);
+        vol = new SeekBar(this);
         vol.setMax(100);
         vol.setProgress(p.volume());
         vol.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar s, int v, boolean user) { p.setVolume(v); refresh(); }
+            @Override public void onProgressChanged(SeekBar s, int v, boolean user) { if (user) { p.setVolume(v); refresh(); } }
             @Override public void onStartTrackingTouch(SeekBar s) {}
             @Override public void onStopTrackingTouch(SeekBar s) {}
         });
@@ -216,6 +231,7 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 5);
         }
         Scheduler.schedule(this);
+        RemoteService.sync(this);
         // La música descargada de versiones anteriores ya no se usa: se borra para liberar espacio.
         File[] old = DownloadService.musicDir(this).listFiles();
         if (old != null) for (File f : old) f.delete();
@@ -230,6 +246,13 @@ public class MainActivity extends Activity {
     private void refresh() {
         startBtn.setText("Hora de encendido: " + Prefs.hm(p.startMin()));
         endBtn.setText("Hora de apagado: " + Prefs.hm(p.endMin()));
+        if (!vol.isPressed()) vol.setProgress(p.volume());
+        String addr = RemoteService.address();
+        String info = !p.remote() ? "Control remoto desactivado."
+                : RemoteService.error != null ? RemoteService.error
+                : addr == null ? "Conecta este móvil a la WiFi para ver la dirección."
+                : "Abre en el otro dispositivo:\n" + addr + "\nPIN: " + p.pin();
+        if (!info.contentEquals(remTxt.getText())) remTxt.setText(info);
         volTxt.setText("Volumen de la app: " + p.volume() + " %");
         if (MusicService.running) {
             String n = MusicService.nowPlaying;

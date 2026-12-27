@@ -26,6 +26,25 @@ public final class Prefs {
     public boolean ir() { return sp.getBoolean("ir", true); }
     public void setIr(boolean b) { sp.edit().putBoolean("ir", b).apply(); }
 
+    /** Control desde otros dispositivos de la WiFi. */
+    public boolean remote() { return sp.getBoolean("remote", true); }
+    public void setRemote(boolean b) { sp.edit().putBoolean("remote", b).apply(); }
+    public synchronized String pin() {
+        if (sp.getString("pin", null) == null) newPin();
+        return sp.getString("pin", "");
+    }
+    public String token() { pin(); return sp.getString("token", ""); }
+    /** PIN nuevo: los dispositivos que ya habían entrado tienen que volver a escribirlo. */
+    public void newPin() {
+        java.security.SecureRandom r = new java.security.SecureRandom();
+        byte[] b = new byte[24];
+        r.nextBytes(b);
+        StringBuilder t = new StringBuilder();
+        for (byte x : b) t.append(String.format(java.util.Locale.ROOT, "%02x", x));
+        sp.edit().putString("pin", String.format(java.util.Locale.ROOT, "%06d", r.nextInt(1000000)))
+                .putString("token", t.toString()).commit();
+    }
+
     public void setStart(int m) { sp.edit().putInt("start", m).apply(); }
     public void setEnd(int m) { sp.edit().putInt("end", m).apply(); }
     public void setEnabled(boolean b) { sp.edit().putBoolean("enabled", b).apply(); }

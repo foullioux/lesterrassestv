@@ -10,8 +10,22 @@ android {
         applicationId "com.lesterrassessuites.musica"
         minSdk 26
         targetSdk 33
-        versionCode 8
-        versionName "2.4"
+        versionCode 9
+        versionName "2.5"
+    }
+
+    // Firma fija: el almacén de claves llega por el secreto FIRMA_KEYSTORE de GitHub.
+    def ks = System.getenv('FIRMA_FILE')
+    if (ks) {
+        signingConfigs {
+            debug {
+                storeFile file(ks)
+                storeType 'pkcs12'
+                storePassword 'musica-ambiente'
+                keyAlias 'musica'
+                keyPassword 'musica-ambiente'
+            }
+        }
     }
 
     buildTypes {

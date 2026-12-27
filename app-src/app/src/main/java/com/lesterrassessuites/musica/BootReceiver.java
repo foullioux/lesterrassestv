@@ -9,6 +9,7 @@ public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent intent) {
         Scheduler.schedule(c);
+        RemoteService.sync(c);
         Prefs p = new Prefs(c);
         if (p.enabled() && Scheduler.inWindow(p) && !MusicService.running) {
             Scheduler.startPlayback(c, false);
