@@ -112,7 +112,7 @@ public class MusicService extends Service {
         }
         spa = new SpaPlayer(prefs.style());
         spa.start();
-        nowPlaying = Prefs.STYLE_NAMES[Math.max(0, Math.min(2, prefs.style()))];
+        nowPlaying = Prefs.STYLE_NAMES[Math.max(0, Math.min(3, prefs.style()))];
         goForeground(nowPlaying + " sonando");
         applyVolume();
     }

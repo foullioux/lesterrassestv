@@ -71,6 +71,10 @@ public class MainActivity extends Activity {
         col.addView(folder);
 
         android.widget.RadioGroup styles = new android.widget.RadioGroup(this);
+        android.widget.RadioButton rSoul = new android.widget.RadioButton(this);
+        rSoul.setText("Smooth soul (en la onda de Sade)");
+        rSoul.setTextSize(16);
+        rSoul.setId(View.generateViewId());
         android.widget.RadioButton rChill = new android.widget.RadioButton(this);
         rChill.setText("Chill-out de atardecer (tipo Café del Mar)");
         rChill.setTextSize(16);
@@ -87,6 +91,7 @@ public class MainActivity extends Activity {
         rFiles.setText("Mis MP3 (carpeta propia)");
         rFiles.setTextSize(16);
         rFiles.setId(View.generateViewId());
+        styles.addView(rSoul);
         styles.addView(rChill);
         styles.addView(rBossa);
         styles.addView(rSpa);
@@ -94,9 +99,11 @@ public class MainActivity extends Activity {
         if (p.useFiles()) rFiles.setChecked(true);
         else if (p.style() == 1) rBossa.setChecked(true);
         else if (p.style() == 2) rSpa.setChecked(true);
-        else rChill.setChecked(true);
+        else if (p.style() == 0) rChill.setChecked(true);
+        else rSoul.setChecked(true);
         styles.setOnCheckedChangeListener((g, id) -> {
             p.setUseFiles(id == rFiles.getId());
+            if (id == rSoul.getId()) p.setStyle(3);
             if (id == rChill.getId()) p.setStyle(0);
             if (id == rBossa.getId()) p.setStyle(1);
             if (id == rSpa.getId()) p.setStyle(2);
@@ -230,10 +237,10 @@ public class MainActivity extends Activity {
         }
         if (p.useFiles()) {
             if (trackCount < 0) trackCount = MusicService.scan(this, p.treeUri()).size();
-            folder.setText(trackCount == 0 ? "La carpeta no tiene MP3: sonará el chill-out."
+            folder.setText(trackCount == 0 ? "La carpeta no tiene MP3: sonará la música generada."
                     : "Carpeta propia · " + trackCount + " pistas");
         } else {
-            folder.setText(Prefs.STYLE_NAMES[Math.max(0, Math.min(2, p.style()))]
+            folder.setText(Prefs.STYLE_NAMES[Math.max(0, Math.min(3, p.style()))]
                     + " · compuesta en directo, nunca se repite y sin derechos de autor");
         }
     }
