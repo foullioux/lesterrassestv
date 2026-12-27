@@ -1,0 +1,289 @@
+package com.lesterrassessuites.musica;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.ContentResolver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.database.Cursor;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.DocumentsContract;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** Reproduce la carpeta de música en bucle aleatorio, con fundidos. */
+public class MusicService extends Service {
+    public static final String ACTION_PLAY = "play";
+    public static final String ACTION_STOP = "stop";
+    public static final String ACTION_NEXT = "next";
+    public static volatile boolean running = false;
+    public static volatile String nowPlaying = null;
+
+    private static final int NOTIF_ID = 7;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private MediaPlayer mp;
+    private List<Uri> list = new ArrayList<>();
+    private int idx = -1;
+    private int errors = 0;
+    private float level = 0f;   // 0..1 del fundido
+    private float target = 0f;
+    private boolean stopping = false;
+    private boolean manual = false;
+    private Prefs prefs;
+
+    @Override
+    public IBinder onBind(Intent i) { return null; }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        prefs = new Prefs(this);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        goForeground("Preparando música…");
+        running = true;
+        String a = intent == null ? null : intent.getAction();
+        if (intent == null) {
+            // Reinicio del sistema: solo seguimos si estamos en horario.
+            if (prefs.enabled() && Scheduler.inWindow(prefs)) a = ACTION_PLAY; else a = ACTION_STOP;
+        }
+        if (ACTION_PLAY.equals(a)) {
+            if (intent != null && intent.getBooleanExtra("manual", false)) manual = true;
+            play();
+        } else if (ACTION_NEXT.equals(a)) {
+            if (mp != null) next();
+        } else {
+            fadeOutAndStop();
+        }
+        return START_STICKY;
+    }
+
+    private void play() {
+        stopping = false;
+        target = 1f;
+        if (mp == null) {
+            list = scanAll(this, prefs.treeUri());
+            if (list.isEmpty()) {
+                goForeground("No hay música: abre la app y descárgala");
+                h.postDelayed(this::shutdown, 4000);
+                return;
+            }
+            Collections.shuffle(list);
+            idx = -1;
+            level = 0f;
+            requestFocus();
+            next();
+        }
+        h.removeCallbacks(fader);
+        h.post(fader);
+        h.removeCallbacks(watchdog);
+        h.postDelayed(watchdog, 60_000);
+    }
+
+    private void next() {
+        if (list.isEmpty()) return;
+        idx = (idx + 1) % list.size();
+        if (idx == 0 && list.size() > 2) Collections.shuffle(list);
+        Uri u = list.get(idx);
+        try {
+            if (mp == null) {
+                mp = new MediaPlayer();
+                mp.setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
+                mp.setOnCompletionListener(m -> next());
+                mp.setOnErrorListener((m, w, e) -> { onTrackError(); return true; });
+                mp.setOnPreparedListener(m -> { errors = 0; applyVolume(); m.start(); });
+            } else {
+                mp.reset();
+            }
+            mp.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
+            mp.setDataSource(this, u);
+            nowPlaying = name(u);
+            goForeground("♪ " + nowPlaying);
+            mp.prepareAsync();
+        } catch (Exception e) {
+            onTrackError();
+        }
+    }
+
+    private void onTrackError() {
+        errors++;
+        if (errors > list.size() + 2) { shutdown(); return; }
+        h.postDelayed(this::next, 500);
+    }
+
+    private void applyVolume() {
+        if (mp == null) return;
+        float v = level * prefs.volume() / 100f;
+        try { mp.setVolume(v, v); } catch (Exception ignored) {}
+    }
+
+    private final Runnable fader = new Runnable() {
+        @Override
+        public void run() {
+            float step = 1f / Math.max(1, prefs.fadeSec() * 10);
+            if (level < target) level = Math.min(target, level + step);
+            else if (level > target) level = Math.max(target, level - step);
+            applyVolume();
+            if (stopping && level <= 0f) { shutdown(); return; }
+            h.postDelayed(this, 100);
+        }
+    };
+
+    /** Cada minuto comprueba el horario, por si se perdió una alarma. */
+    private final Runnable watchdog = new Runnable() {
+        @Override
+        public void run() {
+            if (!manual && (!prefs.enabled() || !Scheduler.inWindow(prefs))) fadeOutAndStop();
+            h.postDelayed(this, 60_000);
+        }
+    };
+
+    private void fadeOutAndStop() {
+        if (mp == null) { shutdown(); return; }
+        stopping = true;
+        target = 0f;
+        h.removeCallbacks(fader);
+        h.post(fader);
+    }
+
+    private void shutdown() {
+        h.removeCallbacksAndMessages(null);
+        if (mp != null) {
+            try { mp.stop(); } catch (Exception ignored) {}
+            mp.release();
+            mp = null;
+        }
+        abandonFocus();
+        nowPlaying = null;
+        running = false;
+        manual = false;
+        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE); else stopForeground(true);
+        stopSelf();
+    }
+
+    @Override
+    public void onDestroy() {
+        h.removeCallbacksAndMessages(null);
+        if (mp != null) { mp.release(); mp = null; }
+        running = false;
+        nowPlaying = null;
+        super.onDestroy();
+    }
+
+    /* ---------- foco de audio ---------- */
+    private AudioFocusRequest focusReq;
+
+    private void requestFocus() {
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        focusReq = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                .setOnAudioFocusChangeListener(f -> { })
+                .build();
+        am.requestAudioFocus(focusReq);
+    }
+
+    private void abandonFocus() {
+        if (focusReq == null) return;
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        am.abandonAudioFocusRequest(focusReq);
+        focusReq = null;
+    }
+
+    /* ---------- notificación ---------- */
+    private void goForeground(String text) {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        NotificationChannel ch = new NotificationChannel("musica", "Música ambiente",
+                NotificationManager.IMPORTANCE_LOW);
+        ch.setSound(null, null);
+        nm.createNotificationChannel(ch);
+        PendingIntent open = PendingIntent.getActivity(this, 0,
+                new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(this, "musica")
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle("Música ambiente · hasta las " + Prefs.hm(prefs.endMin()))
+                .setContentText(text)
+                .setContentIntent(open)
+                .setOngoing(true)
+                .build();
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        } else {
+            startForeground(NOTIF_ID, n);
+        }
+    }
+
+    /* ---------- lectura de la carpeta ---------- */
+    /** Música descargada por la app + carpeta elegida por el usuario. */
+    public static List<Uri> scanAll(Context c, String tree) {
+        List<Uri> out = new ArrayList<>();
+        java.io.File[] fs = DownloadService.musicDir(c).listFiles();
+        if (fs != null) {
+            for (java.io.File f : fs) {
+                if (f.isFile() && f.getName().toLowerCase().endsWith(".mp3")) out.add(Uri.fromFile(f));
+            }
+        }
+        out.addAll(scan(c, tree));
+        return out;
+    }
+
+    public static List<Uri> scan(Context c, String tree) {
+        List<Uri> out = new ArrayList<>();
+        if (tree == null) return out;
+        try {
+            Uri t = Uri.parse(tree);
+            walk(c.getContentResolver(), t, DocumentsContract.getTreeDocumentId(t), out, 0);
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private static void walk(ContentResolver cr, Uri tree, String docId, List<Uri> out, int depth) {
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId);
+        String[] cols = {DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_MIME_TYPE};
+        try (Cursor cur = cr.query(children, cols, null, null, null)) {
+            if (cur == null) return;
+            while (cur.moveToNext()) {
+                String id = cur.getString(0);
+                String mime = cur.getString(1);
+                if (mime == null) continue;
+                if (mime.startsWith("audio/")) {
+                    out.add(DocumentsContract.buildDocumentUriUsingTree(tree, id));
+                } else if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime) && depth < 2) {
+                    walk(cr, tree, id, out, depth + 1);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private String name(Uri u) {
+        String s = u.getLastPathSegment();
+        if (s == null) return "pista";
+        int slash = s.lastIndexOf('/');
+        if (slash >= 0) s = s.substring(slash + 1);
+        int dot = s.lastIndexOf('.');
+        return dot > 0 ? s.substring(0, dot) : s;
+    }
+}

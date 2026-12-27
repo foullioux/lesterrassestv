@@ -1,0 +1,4 @@
+app-src/.gradle/
+app-src/build/
+app-src/app/build/
+app-src/local.properties

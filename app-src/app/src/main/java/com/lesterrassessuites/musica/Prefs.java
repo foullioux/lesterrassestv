@@ -1,0 +1,30 @@
+package com.lesterrassessuites.musica;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/** Ajustes guardados en el móvil. */
+public final class Prefs {
+    private final SharedPreferences sp;
+
+    public Prefs(Context c) {
+        sp = c.getApplicationContext().getSharedPreferences("cfg", Context.MODE_PRIVATE);
+    }
+
+    public int startMin() { return sp.getInt("start", 9 * 60); }
+    public int endMin() { return sp.getInt("end", 21 * 60); }
+    public boolean enabled() { return sp.getBoolean("enabled", true); }
+    public String treeUri() { return sp.getString("tree", null); }
+    public int volume() { return sp.getInt("vol", 100); }
+    public int fadeSec() { return sp.getInt("fade", 10); }
+
+    public void setStart(int m) { sp.edit().putInt("start", m).apply(); }
+    public void setEnd(int m) { sp.edit().putInt("end", m).apply(); }
+    public void setEnabled(boolean b) { sp.edit().putBoolean("enabled", b).apply(); }
+    public void setTree(String u) { sp.edit().putString("tree", u).apply(); }
+    public void setVolume(int v) { sp.edit().putInt("vol", v).apply(); }
+
+    public static String hm(int m) {
+        return String.format(java.util.Locale.ROOT, "%02d:%02d", m / 60, m % 60);
+    }
+}

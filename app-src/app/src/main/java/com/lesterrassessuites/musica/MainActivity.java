@@ -1,0 +1,271 @@
+package com.lesterrassessuites.musica;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.TimePickerDialog;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+
+import java.io.File;
+import java.util.Calendar;
+
+public class MainActivity extends Activity {
+    private static final int PICK_DIR = 1;
+    private Prefs p;
+    private TextView status, folder, volTxt;
+    private Button startBtn, endBtn;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final Runnable refresher = new Runnable() {
+        @Override public void run() { refresh(); h.postDelayed(this, 2000); }
+    };
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        p = new Prefs(this);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(20);
+        col.setPadding(pad, pad, pad, pad);
+
+        TextView title = new TextView(this);
+        title.setText("Música ambiente");
+        title.setTextSize(30);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextColor(Color.parseColor("#141414"));
+        col.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("Les Terrasses Suites · Redmi → NAD → Polk Atrium");
+        sub.setTextSize(14);
+        col.addView(sub);
+
+        status = new TextView(this);
+        status.setTextSize(20);
+        status.setTypeface(Typeface.DEFAULT_BOLD);
+        status.setPadding(0, dp(20), 0, dp(4));
+        col.addView(status);
+
+        folder = new TextView(this);
+        folder.setTextSize(15);
+        folder.setPadding(0, 0, 0, dp(12));
+        col.addView(folder);
+
+        col.addView(button("Descargar música de piano (≈400 MB, con Wi-Fi)", v -> startDownload()));
+        col.addView(button("Añadir carpeta propia de MP3 (opcional)", v -> pickFolder()));
+
+        startBtn = button("", v -> pickTime(true));
+        endBtn = button("", v -> pickTime(false));
+        col.addView(startBtn);
+        col.addView(endBtn);
+
+        CheckBox auto = new CheckBox(this);
+        auto.setText("Encender y apagar solo cada día");
+        auto.setTextSize(16);
+        auto.setChecked(p.enabled());
+        auto.setOnCheckedChangeListener((cb, on) -> {
+            p.setEnabled(on);
+            Scheduler.schedule(this);
+            if (!on) Scheduler.stopPlayback(this);
+            refresh();
+        });
+        auto.setPadding(0, dp(8), 0, dp(8));
+        col.addView(auto);
+
+        volTxt = new TextView(this);
+        volTxt.setTextSize(15);
+        col.addView(volTxt);
+        SeekBar vol = new SeekBar(this);
+        vol.setMax(100);
+        vol.setProgress(p.volume());
+        vol.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int v, boolean user) { p.setVolume(v); refresh(); }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+        vol.setPadding(dp(8), dp(12), dp(8), dp(16));
+        col.addView(vol);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        Button test = button("Sonar ahora", v -> { Scheduler.startPlayback(this, true); h.postDelayed(this::refresh, 800); });
+        Button stop = button("Parar", v -> { Scheduler.stopPlayback(this); h.postDelayed(this::refresh, 800); });
+        Button skip = button("Siguiente", v -> {
+            if (MusicService.running) startService(new Intent(this, MusicService.class).setAction(MusicService.ACTION_NEXT));
+        });
+        for (Button x : new Button[]{test, stop, skip}) {
+            row.addView(x, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        col.addView(row);
+
+        TextView setupTitle = new TextView(this);
+        setupTitle.setText("Configuración del Xiaomi (una sola vez)");
+        setupTitle.setTextSize(18);
+        setupTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        setupTitle.setPadding(0, dp(28), 0, dp(8));
+        col.addView(setupTitle);
+
+        col.addView(button("1. Batería sin restricciones", v -> askBattery()));
+        col.addView(button("2. Activar inicio automático", v -> openAutostart()));
+        col.addView(button("3. Ajustes de la app (notificaciones, batería)", v -> openAppSettings()));
+
+        TextView help = new TextView(this);
+        help.setTextSize(14);
+        help.setPadding(0, dp(12), 0, 0);
+        help.setText("• Bloquea la app en recientes: abre la multitarea, mantén pulsada su tarjeta y toca el candado.\n"
+                + "• Activa «No molestar» en el móvil para que ninguna notificación suene por los altavoces.\n"
+                + "• Volumen multimedia del móvil al máximo; el volumen real se regula en el NAD.\n"
+                + "• Deja el móvil siempre cargando. Si se reinicia, la app se programa sola de nuevo.");
+        col.addView(help);
+
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(Color.parseColor("#F4F1EA"));
+        sv.addView(col);
+        setContentView(sv);
+
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 5);
+        }
+        Scheduler.schedule(this);
+        File[] have = DownloadService.musicDir(this).listFiles();
+        if (have == null || have.length < 10) {
+            startDownload();
+        } else if (p.enabled() && Scheduler.inWindow(p) && !MusicService.running) {
+            Scheduler.startPlayback(this, false);
+        }
+    }
+
+    @Override protected void onResume() { super.onResume(); trackCount = -1; h.post(refresher); }
+    @Override protected void onPause() { super.onPause(); h.removeCallbacks(refresher); }
+
+    private void refresh() {
+        startBtn.setText("Hora de encendido: " + Prefs.hm(p.startMin()));
+        endBtn.setText("Hora de apagado: " + Prefs.hm(p.endMin()));
+        volTxt.setText("Volumen de la app: " + p.volume() + " %");
+        if (MusicService.running) {
+            String n = MusicService.nowPlaying;
+            status.setText(n == null ? "Sonando" : "Sonando · " + n);
+            status.setTextColor(Color.parseColor("#1A8F4C"));
+        } else if (!p.enabled()) {
+            status.setText("Horario desactivado");
+            status.setTextColor(Color.parseColor("#8A8780"));
+        } else {
+            status.setText("En espera · se enciende " + when(Scheduler.nextAt(p.startMin())));
+            status.setTextColor(Color.parseColor("#B57400"));
+        }
+        if (DownloadService.running) trackCount = -1;
+        if (trackCount < 0) trackCount = MusicService.scanAll(this, p.treeUri()).size();
+        String dl = DownloadService.progress;
+        folder.setText(trackCount + " pistas listas para sonar" + (dl != null ? "\n" + dl : ""));
+    }
+
+    private int trackCount = -1;
+
+    private String when(long t) {
+        Calendar c = Calendar.getInstance();
+        int today = c.get(Calendar.DAY_OF_YEAR);
+        c.setTimeInMillis(t);
+        String hm = Prefs.hm(c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE));
+        return (c.get(Calendar.DAY_OF_YEAR) == today ? "hoy a las " : "mañana a las ") + hm;
+    }
+
+    private void startDownload() {
+        try {
+            startForegroundService(new Intent(this, DownloadService.class));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void pickFolder() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(i, PICK_DIR);
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == PICK_DIR && res == RESULT_OK && data != null && data.getData() != null) {
+            Uri u = data.getData();
+            try {
+                getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Exception ignored) {
+            }
+            p.setTree(u.toString());
+            trackCount = -1;
+            refresh();
+        }
+    }
+
+    private void pickTime(boolean start) {
+        int m = start ? p.startMin() : p.endMin();
+        new TimePickerDialog(this, (tp, hh, mm) -> {
+            if (start) p.setStart(hh * 60 + mm); else p.setEnd(hh * 60 + mm);
+            Scheduler.schedule(this);
+            refresh();
+        }, m / 60, m % 60, true).show();
+    }
+
+    private void askBattery() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm.isIgnoringBatteryOptimizations(getPackageName())) { openAppSettings(); return; }
+            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Exception e) {
+            openAppSettings();
+        }
+    }
+
+    private void openAutostart() {
+        try {
+            Intent i = new Intent();
+            i.setComponent(new ComponentName("com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity"));
+            startActivity(i);
+        } catch (Exception e) {
+            openAppSettings();
+        }
+    }
+
+    private void openAppSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private Button button(String text, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(16);
+        b.setGravity(Gravity.CENTER);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+}
