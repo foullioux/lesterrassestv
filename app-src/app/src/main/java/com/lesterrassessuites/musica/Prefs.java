@@ -17,6 +17,10 @@ public final class Prefs {
     public String treeUri() { return sp.getString("tree", null); }
     public int volume() { return sp.getInt("vol", 100); }
     public int fadeSec() { return sp.getInt("fade", 10); }
+    public boolean bossa() { return sp.getBoolean("bossa", true); }
+    public void setBossa(boolean b) { sp.edit().putBoolean("bossa", b).apply(); }
+    public boolean useFiles() { return sp.getBoolean("files", false); }
+    public void setUseFiles(boolean b) { sp.edit().putBoolean("files", b).apply(); }
     public boolean ir() { return sp.getBoolean("ir", true); }
     public void setIr(boolean b) { sp.edit().putBoolean("ir", b).apply(); }
 

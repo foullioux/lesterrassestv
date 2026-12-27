@@ -70,8 +70,33 @@ public class MainActivity extends Activity {
         folder.setPadding(0, 0, 0, dp(12));
         col.addView(folder);
 
-        col.addView(button("Descargar música de piano (≈400 MB, con Wi-Fi)", v -> startDownload()));
-        col.addView(button("Añadir carpeta propia de MP3 (opcional)", v -> pickFolder()));
+        android.widget.RadioGroup styles = new android.widget.RadioGroup(this);
+        android.widget.RadioButton rBossa = new android.widget.RadioButton(this);
+        rBossa.setText("Bossa nova suave con piano");
+        rBossa.setTextSize(16);
+        rBossa.setId(View.generateViewId());
+        android.widget.RadioButton rSpa = new android.widget.RadioButton(this);
+        rSpa.setText("Spa relajante (sin ritmo)");
+        rSpa.setTextSize(16);
+        rSpa.setId(View.generateViewId());
+        android.widget.RadioButton rFiles = new android.widget.RadioButton(this);
+        rFiles.setText("Mis MP3 (carpeta propia)");
+        rFiles.setTextSize(16);
+        rFiles.setId(View.generateViewId());
+        styles.addView(rBossa);
+        styles.addView(rSpa);
+        styles.addView(rFiles);
+        if (p.useFiles()) rFiles.setChecked(true); else if (p.bossa()) rBossa.setChecked(true); else rSpa.setChecked(true);
+        styles.setOnCheckedChangeListener((g, id) -> {
+            p.setUseFiles(id == rFiles.getId());
+            if (id == rBossa.getId()) p.setBossa(true);
+            if (id == rSpa.getId()) p.setBossa(false);
+            if (id == rFiles.getId() && p.treeUri() == null) pickFolder();
+            trackCount = -1;
+            refresh();
+        });
+        col.addView(styles);
+        col.addView(button("Elegir carpeta de MP3", v -> pickFolder()));
 
         startBtn = button("", v -> pickTime(true));
         endBtn = button("", v -> pickTime(false));
@@ -168,10 +193,10 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 5);
         }
         Scheduler.schedule(this);
-        File[] have = DownloadService.musicDir(this).listFiles();
-        if (have == null || have.length < 10) {
-            startDownload();
-        } else if (p.enabled() && Scheduler.inWindow(p) && !MusicService.running) {
+        // La música descargada de versiones anteriores ya no se usa: se borra para liberar espacio.
+        File[] old = DownloadService.musicDir(this).listFiles();
+        if (old != null) for (File f : old) f.delete();
+        if (p.enabled() && Scheduler.inWindow(p) && !MusicService.running) {
             Scheduler.startPlayback(this, false);
         }
     }
@@ -194,10 +219,14 @@ public class MainActivity extends Activity {
             status.setText("En espera · se enciende " + when(Scheduler.nextAt(p.startMin())));
             status.setTextColor(Color.parseColor("#B57400"));
         }
-        if (DownloadService.running) trackCount = -1;
-        if (trackCount < 0) trackCount = MusicService.scanAll(this, p.treeUri()).size();
-        String dl = DownloadService.progress;
-        folder.setText(trackCount + " pistas listas para sonar" + (dl != null ? "\n" + dl : ""));
+        if (p.useFiles()) {
+            if (trackCount < 0) trackCount = MusicService.scan(this, p.treeUri()).size();
+            folder.setText(trackCount == 0 ? "La carpeta no tiene MP3: sonará la bossa nova."
+                    : "Carpeta propia · " + trackCount + " pistas");
+        } else {
+            folder.setText((p.bossa() ? "Bossa nova suave" : "Spa relajante")
+                    + " · compuesta en directo, nunca se repite y sin derechos de autor");
+        }
     }
 
     private int trackCount = -1;

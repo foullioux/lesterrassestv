@@ -1,0 +1,74 @@
+package com.lesterrassessuites.musica;
+
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
+
+/** Reproduce en tiempo real lo que compone SpaGenerator. */
+public final class SpaPlayer {
+    private static final int SR = 44100;
+    private static final int BLOCK = 1024;
+    private AudioTrack track;
+    private Thread thread;
+    private volatile boolean run = false;
+    private volatile float gain = 0f;
+    private final boolean bossa;
+
+    public SpaPlayer(boolean bossa) { this.bossa = bossa; }
+
+    public void setGain(float g) { gain = g; }
+
+    public void start() {
+        if (run) return;
+        int min = AudioTrack.getMinBufferSize(SR, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT);
+        track = new AudioTrack.Builder()
+                .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                .setAudioFormat(new AudioFormat.Builder()
+                        .setSampleRate(SR)
+                        .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
+                .setBufferSizeInBytes(Math.max(min, SR * 2 * 4 / 2))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build();
+        track.play();
+        run = true;
+        thread = new Thread(this::loop, "spa");
+        thread.setPriority(Thread.MAX_PRIORITY);
+        thread.start();
+    }
+
+    private void loop() {
+        Generator gen = bossa ? new BossaGenerator(SR) : new SpaGenerator(SR);
+        float[] buf = new float[BLOCK * 2];
+        float g = 0f;
+        while (run) {
+            gen.render(buf, BLOCK);
+            float target = gain;
+            for (int i = 0; i < BLOCK; i++) {
+                g += (target - g) * 0.0005f;
+                buf[2 * i] *= g;
+                buf[2 * i + 1] *= g;
+            }
+            try {
+                track.write(buf, 0, buf.length, AudioTrack.WRITE_BLOCKING);
+            } catch (Exception e) {
+                break;
+            }
+        }
+    }
+
+    public void stop() {
+        run = false;
+        if (thread != null) {
+            try { thread.join(1500); } catch (InterruptedException ignored) {}
+            thread = null;
+        }
+        if (track != null) {
+            try { track.stop(); } catch (Exception ignored) {}
+            track.release();
+            track = null;
+        }
+    }
+}

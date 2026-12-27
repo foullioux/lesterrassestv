@@ -26,7 +26,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** Reproduce la carpeta de música en bucle aleatorio, con fundidos. */
+/**
+ * Hace sonar la música en primer plano: por defecto la música spa generada en directo,
+ * o la carpeta de MP3 propia si se ha elegido así. Con fundidos y encendido del NAD.
+ */
 public class MusicService extends Service {
     public static final String ACTION_PLAY = "play";
     public static final String ACTION_STOP = "stop";
@@ -36,18 +39,20 @@ public class MusicService extends Service {
 
     private static final int NOTIF_ID = 7;
     private final Handler h = new Handler(Looper.getMainLooper());
-    private MediaPlayer mp;
-    private List<Uri> list = new ArrayList<>();
-    private int idx = -1;
-    private int errors = 0;
-    private float level = 0f;   // 0..1 del fundido
-    private float target = 0f;
-    private boolean stopping = false;
-    private boolean manual = false;
     private Prefs prefs;
 
-    @Override
-    public IBinder onBind(Intent i) { return null; }
+    private boolean started = false;
+    private boolean stopping = false;
+    private boolean manual = false;
+    private float level = 0f, target = 0f;
+
+    private SpaPlayer spa;
+    private MediaPlayer mp;
+    private List<Uri> list = new ArrayList<>();
+    private int idx = -1, errors = 0;
+    private PowerManager.WakeLock wl;
+
+    @Override public IBinder onBind(Intent i) { return null; }
 
     @Override
     public void onCreate() {
@@ -61,8 +66,7 @@ public class MusicService extends Service {
         running = true;
         String a = intent == null ? null : intent.getAction();
         if (intent == null) {
-            // Reinicio del sistema: solo seguimos si estamos en horario.
-            if (prefs.enabled() && Scheduler.inWindow(prefs)) a = ACTION_PLAY; else a = ACTION_STOP;
+            a = (prefs.enabled() && Scheduler.inWindow(prefs)) ? ACTION_PLAY : ACTION_STOP;
         }
         if (ACTION_PLAY.equals(a)) {
             if (intent != null && intent.getBooleanExtra("manual", false)) manual = true;
@@ -78,29 +82,39 @@ public class MusicService extends Service {
     private void play() {
         stopping = false;
         target = 1f;
-        if (mp == null) {
-            list = scanAll(this, prefs.treeUri());
-            if (list.isEmpty()) {
-                goForeground("No hay música: abre la app y descárgala");
-                h.postDelayed(this::shutdown, 4000);
-                return;
-            }
-            Collections.shuffle(list);
-            idx = -1;
+        if (!started) {
+            started = true;
             level = 0f;
+            acquireWake();
             requestFocus();
+            int delay = 0;
             if (prefs.ir()) {
-                // Despierta al NAD y le da unos segundos antes de que empiece la música.
                 IrNad.sendAsync(this, IrNad.ON);
-                h.postDelayed(this::next, 5000);
-            } else {
-                next();
+                delay = 5000;
             }
+            h.postDelayed(this::startSound, delay);
         }
         h.removeCallbacks(fader);
         h.post(fader);
         h.removeCallbacks(watchdog);
         h.postDelayed(watchdog, 60_000);
+    }
+
+    private void startSound() {
+        if (prefs.useFiles()) {
+            list = scan(this, prefs.treeUri());
+            if (!list.isEmpty()) {
+                Collections.shuffle(list);
+                idx = -1;
+                next();
+                return;
+            }
+        }
+        spa = new SpaPlayer(prefs.bossa());
+        spa.start();
+        nowPlaying = prefs.bossa() ? "Bossa piano" : "Música spa";
+        goForeground(nowPlaying + " sonando");
+        applyVolume();
     }
 
     private void next() {
@@ -120,7 +134,6 @@ public class MusicService extends Service {
             } else {
                 mp.reset();
             }
-            mp.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
             mp.setDataSource(this, u);
             nowPlaying = name(u);
             goForeground("♪ " + nowPlaying);
@@ -137,34 +150,31 @@ public class MusicService extends Service {
     }
 
     private void applyVolume() {
-        if (mp == null) return;
         float v = level * prefs.volume() / 100f;
-        try { mp.setVolume(v, v); } catch (Exception ignored) {}
+        if (spa != null) spa.setGain(v);
+        if (mp != null) { try { mp.setVolume(v, v); } catch (Exception ignored) {} }
     }
 
     private final Runnable fader = new Runnable() {
-        @Override
-        public void run() {
+        @Override public void run() {
             float step = 1f / Math.max(1, prefs.fadeSec() * 10);
             if (level < target) level = Math.min(target, level + step);
             else if (level > target) level = Math.max(target, level - step);
             applyVolume();
-            if (stopping && level <= 0f) { shutdown(); return; }
+            if (stopping && level <= 0f) { h.postDelayed(MusicService.this::shutdown, 800); return; }
             h.postDelayed(this, 100);
         }
     };
 
-    /** Cada minuto comprueba el horario, por si se perdió una alarma. */
     private final Runnable watchdog = new Runnable() {
-        @Override
-        public void run() {
+        @Override public void run() {
             if (!manual && (!prefs.enabled() || !Scheduler.inWindow(prefs))) fadeOutAndStop();
             h.postDelayed(this, 60_000);
         }
     };
 
     private void fadeOutAndStop() {
-        if (mp == null) { shutdown(); return; }
+        if (!started) { shutdown(); return; }
         stopping = true;
         target = 0f;
         h.removeCallbacks(fader);
@@ -173,30 +183,48 @@ public class MusicService extends Service {
 
     private void shutdown() {
         h.removeCallbacksAndMessages(null);
-        if (prefs.ir() && !manual) IrNad.sendAsync(this, IrNad.OFF);
+        boolean sendOff = prefs.ir() && !manual;
+        if (spa != null) { spa.stop(); spa = null; }
         if (mp != null) {
             try { mp.stop(); } catch (Exception ignored) {}
             mp.release();
             mp = null;
         }
         abandonFocus();
+        if (sendOff) IrNad.sendAsync(this, IrNad.OFF);
+        releaseWake();
+        started = false;
         nowPlaying = null;
         running = false;
         manual = false;
-        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE); else stopForeground(true);
+        stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
     }
 
     @Override
     public void onDestroy() {
         h.removeCallbacksAndMessages(null);
+        if (spa != null) { spa.stop(); spa = null; }
         if (mp != null) { mp.release(); mp = null; }
+        releaseWake();
         running = false;
         nowPlaying = null;
         super.onDestroy();
     }
 
-    /* ---------- foco de audio ---------- */
+    private void acquireWake() {
+        if (wl == null) {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MusicaAmbiente:play");
+            wl.setReferenceCounted(false);
+        }
+        wl.acquire(14L * 60 * 60 * 1000);
+    }
+
+    private void releaseWake() {
+        if (wl != null && wl.isHeld()) wl.release();
+    }
+
     private AudioFocusRequest focusReq;
 
     private void requestFocus() {
@@ -217,7 +245,6 @@ public class MusicService extends Service {
         focusReq = null;
     }
 
-    /* ---------- notificación ---------- */
     private void goForeground(String text) {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         NotificationChannel ch = new NotificationChannel("musica", "Música ambiente",
@@ -238,20 +265,6 @@ public class MusicService extends Service {
         } else {
             startForeground(NOTIF_ID, n);
         }
-    }
-
-    /* ---------- lectura de la carpeta ---------- */
-    /** Música descargada por la app + carpeta elegida por el usuario. */
-    public static List<Uri> scanAll(Context c, String tree) {
-        List<Uri> out = new ArrayList<>();
-        java.io.File[] fs = DownloadService.musicDir(c).listFiles();
-        if (fs != null) {
-            for (java.io.File f : fs) {
-                if (f.isFile() && f.getName().toLowerCase().endsWith(".mp3")) out.add(Uri.fromFile(f));
-            }
-        }
-        out.addAll(scan(c, tree));
-        return out;
     }
 
     public static List<Uri> scan(Context c, String tree) {
