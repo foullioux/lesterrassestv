@@ -2043,7 +2043,25 @@ const TRANSLATIONS = {
 // Reads guest data from Les Terrasses booking spreadsheet
 // ============================================================
 
-var SHEET_ID = '1SEybsDTgxS7jSRKcaY8nLkFnwC5atCMkd71m0jEHaj0';
+// One spreadsheet per year. To add a year: copy the block, set its id and the gid of each tab.
+var BOOKING_SHEETS = {
+  2026: {
+    id: '1SEybsDTgxS7jSRKcaY8nLkFnwC5atCMkd71m0jEHaj0',
+    gids: {
+      'FEBRERO':'173871635','MAYO':'1912376595','JUNIO':'702054637','JULIO':'1162117891',
+      'AGOSTO':'1889422455','SEPTIEMBRE':'1142294438','OCTUBRE':'596200272',
+      'NOVIEMBRE':'1341573797','DICIEMBRE':'501691121'
+    }
+  },
+  2027: {
+    id: '1zrVkqLeKOrWKll19Lt_Wm6HFLzEnG8e8',
+    gids: {
+      'ENERO':'494121546','FEBRERO':'681602094','MARZO':'836343425','ABRIL':'1069817929',
+      'MAYO':'1261297910','JUNIO':'1434736514','JULIO':'1596842545','AGOSTO':'1907255191',
+      'SEPTIEMBRE':'1953448539','OCTUBRE':'2134343498','NOVIEMBRE':'284594196','DICIEMBRE':'2013234977'
+    }
+  }
+};
 var SUITE_NUMBER = getSuiteNumber(); // Gets suite from URL param or default
 // Suite names — same as lesterrassessuites.com
 var SUITE_NAMES = {'1':'Suite Las Cañas','2':'Suite Los Toreros','3':'Suite El Mar','4':'Suite Las Estrelicias'};
@@ -2057,8 +2075,8 @@ function getSuiteNumber(){
 function parseDate(str){
   if(!str) return null;
   str = str.trim().replace(/"/g,'');
-  // Format: DD.MM.YY or DD.MM.YYYY
-  var parts = str.split('.');
+  // Format: DD.MM.YY, DD/MM/YY or DD-MM-YY (2 or 4 digit year)
+  var parts = str.split(/[.\/-]/);
   if(parts.length < 3) return null;
   var day = parseInt(parts[0]);
   var month = parseInt(parts[1]) - 1;
@@ -2094,18 +2112,15 @@ function loadGuestFromSheets(){
   var monthsEN = ['JANUARY','FEBRUARY','MARCH','APRIL','MAY','JUNE',
                   'JULY','AUGUST','SEPTEMBER','OCTOBER','NOVEMBER','DECEMBER'];
   
-  var currentMonth = monthsES[today.getMonth()];
-  var nextMonth = monthsES[(today.getMonth()+1) % 12];
-  
-  var prevMonth = monthsES[(today.getMonth()-1+12) % 12];
-  var sheetsToTry = [
-    currentMonth,
-    prevMonth,
-    nextMonth
-  ];
+  // Current, previous and next month, each in the spreadsheet of its own year
+  // (in January the previous month is December of last year's spreadsheet)
+  var sheetsToTry = [0, -1, 1].map(function(offset){
+    var d = new Date(today.getFullYear(), today.getMonth() + offset, 1);
+    return {name: monthsES[d.getMonth()], year: d.getFullYear()};
+  });
   
   console.log('Today:', today.toDateString(), 'Suite:', SUITE_NUMBER);
-  console.log('Searching tabs:', sheetsToTry);
+  console.log('Searching tabs:', sheetsToTry.map(function(t){ return t.name + ' ' + t.year; }).join(', '));
   
   tryLoadSheet(sheetsToTry, 0);
 }
@@ -2118,36 +2133,17 @@ function tryLoadSheet(sheets, idx){
     return;
   }
   
-  var sheetName = sheets[idx];
-  console.log('Trying tab:', sheetName);
-  
-  // GID map for direct tab access (more reliable than name)
-  var GID_MAP = {
-    'FEBRERO': '173871635',
-    'MARZO': '',
-    'ABRIL': '',
-    'MAYO': '1912376595',
-    'JUNIO': '702054637',
-    'JULIO': '1162117891',
-    'AGOSTO': '1889422455',
-    'SEPTIEMBRE': '1142294438',
-    'OCTUBRE': '596200272',
-    'NOVIEMBRE': '1341573797',
-    'DICIEMBRE': '501691121'
-  };
-  
-  var cacheBust = Date.now();
-  var gid = GID_MAP[sheetName.toUpperCase()] || GID_MAP[sheetName.toUpperCase().replace('Ó','O').replace('É','E')];
-  var url;
-  if(gid){
-    url = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + 
-          '/export?format=csv&gid=' + gid + '&_=' + cacheBust;
-    console.log('Using GID', gid, 'for tab:', sheetName);
-  } else {
-    url = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + 
-          '/export?format=csv&sheet=' + encodeURIComponent(sheetName) +
-          '&_=' + cacheBust;
+  var sheetName = sheets[idx].name;
+  var book = BOOKING_SHEETS[sheets[idx].year];
+  var gid = book && book.gids[sheetName];
+  if(!gid){
+    console.log('No tab configured for:', sheetName, sheets[idx].year);
+    tryLoadSheet(sheets, idx+1);
+    return;
   }
+  var url = 'https://docs.google.com/spreadsheets/d/' + book.id +
+            '/export?format=csv&gid=' + gid + '&_=' + Date.now();
+  console.log('Trying tab:', sheetName, sheets[idx].year);
   
   var xhr = new XMLHttpRequest();
   xhr.open('GET', url, true);
@@ -2193,6 +2189,8 @@ function parseCSVData(csv){
   var suiteColMap = {'1':6,'2':7,'3':8,'4':9};
   var targetCol = suiteColMap[suite] || 6;
   
+  // Line breaks typed inside a cell must not split the row
+  csv = csv.replace(/"[^"]*"/g, function(q){ return q.replace(/[\r\n]+/g, ' '); });
   var lines = csv.split('\n');
   console.log('CSV:', lines.length, 'lines, checking suite col:', targetCol, 'suite:', suite);
   // Log first few rows suite column values
