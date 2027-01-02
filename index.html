@@ -2211,7 +2211,13 @@ function parseCSVData(csv){
     
     // Col 1=name, col 3=checkin, col 4=checkout
     var checkin = parseDate(row[3]);
-    var checkout = parseDate(row[4]);
+    var outTxt = (row[4] || '').trim();
+    // Check-out shown without year (DD/MM): take it from the check-in
+    if(checkin && /^\d{1,2}[.\/-]\d{1,2}$/.test(outTxt)){
+      outTxt += outTxt.charAt(outTxt.search(/[.\/-]/)) + checkin.getFullYear();
+      if(parseDate(outTxt) < checkin) outTxt = outTxt.slice(0,-4) + (checkin.getFullYear() + 1);
+    }
+    var checkout = parseDate(outTxt);
     if(!checkin || !checkout) continue;
     
     if(today >= checkin && today < checkout){
